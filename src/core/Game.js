@@ -1,5 +1,5 @@
 import { WebGLRenderer, PerspectiveCamera, Mesh, SphereGeometry, Group, DoubleSide } from 'three';
-import { CONFIG, levelForDistance } from '../config.js';
+import { CONFIG, levelForDistance, caveAmount, zoneAt } from '../config.js';
 import { Input } from './Input.js';
 import { Scenery } from '../world/Scenery.js';
 import { Sleigh } from '../entities/Sleigh.js';
@@ -103,7 +103,8 @@ export class Game {
     this.audio.init();
     this.audio.play('click');
     if (!params.has('seed')) this.seed = (Math.random() * 4294967296) >>> 0;
-    this.run.start(this.seed, params.has('level') ? Number(params.get('level')) * CONFIG.frost.metersPerLevel : 0);
+    const startAt = params.has('dist') ? Number(params.get('dist')) : params.get('zone') === 'cave' ? CONFIG.cave.every : params.has('level') ? Number(params.get('level')) * CONFIG.frost.metersPerLevel : 0;
+    this.run.start(this.seed, startAt);
     this.input.clearLatches();
     this.menus.hide();
     this.hud.show(true);
@@ -138,8 +139,8 @@ export class Game {
         case 'jump': this.audio.play('jump'); this.particles.burst(p.x, 0.2, p.z, 6, 2.5); break;
         case 'land': this.audio.play('land'); this.particles.burst(e.x, 0.15, e.z, 10, 3); break;
         case 'bump': this.audio.play('jump'); this.particles.burst(e.x, 0.3, e.z, 8, 3); break;
-        case 'present': this.audio.play('present', Math.min(e.streak, 12)); this.particles.burst(e.x, e.y + 0.3, e.z, 8, 2.5, 'beltGold', 0.12, 0.5); if (e.comboStart) this.hud.flashCombo('x2'); else if (e.combo) this.hud.flashCombo('x2'); break;
-        case 'gold': this.audio.play('gold'); this.particles.burst(e.x, e.y + 0.3, e.z, 12, 3, 'beltGold', 0.14, 0.6); if (e.combo) this.hud.flashCombo('x2'); break;
+        case 'present': this.audio.play('present'); this.particles.burst(e.x, e.y + 0.3, e.z, 8, 2.5, 'beltGold', 0.12, 0.5); break;
+        case 'gold': this.audio.play('gold'); this.particles.burst(e.x, e.y + 0.3, e.z, 12, 3, 'beltGold', 0.14, 0.6); break;
         case 'hit':
           this.audio.play(e.kind === 'gap' || e.kind === 'hole' ? 'crack' : 'crash'); this.audio.play('heart');
           this.shake = CONFIG.hit.shake; this.frost.hit(CONFIG.hit.flash);
@@ -147,9 +148,9 @@ export class Game {
           break;
         case 'dead': this.gameOver(); break;
         case 'ice': this.audio.play('ice'); break;
-        case 'trail': this.audio.play('bells'); break;
+        case 'drop': this.particles.burst(e.x, e.y - 0.4, e.z, 3, 1.5, 'beltGold', 0.12, 0.5); if (e.first) this.audio.play('drop'); break;
         case 'frost': this.audio.play('bells'); break;
-        case 'rebase': this.sleigh.root.position.z += e.shift; this.shift(e.shift); break;
+        case 'rebase': this.shift(e.shift); break;
       }
     }
     run.events.length = 0;
@@ -221,7 +222,7 @@ export class Game {
       this.handleEvents();
     }
     const pl = this.run.penguin;
-    this.audio.update(this.state === 'playing' || this.state === 'title' ? pl.speed : 0, this.run.level, this.state === 'playing', this.state);
+    this.audio.update(this.state === 'playing' || this.state === 'title' ? pl.speed : 0, this.run.level, this.state === 'playing', this.state, this.cave || 0);
     this.input.endFrame();
     this.render(running ? frameDt : 0);
   }
@@ -263,8 +264,10 @@ export class Game {
     if (dt > 0) {
       this.shake = Math.max(0, this.shake - dt);
       this.hud.update(dt);
-      this.scenery.update(p.z, this.frostLevelSmooth);
-      this.sleigh.update(dt, p.x, p.z);
+      const dist = run.distance + 6;
+      this.cave = caveAmount(dist);
+      this.scenery.update(p.z, this.frostLevelSmooth, this.cave, run.chunks.originOffset);
+      this.sleigh.update(dt, run.santa);
       this.particles.update(dt);
       this.chunksAnim();
       this.effects(dt);
@@ -297,9 +300,10 @@ export class Game {
         this.particles.emit(p.x + (Math.random() - 0.5) * 0.5, 0.15, p.z + 0.7, (Math.random() - 0.5) * 2, 1.2 + Math.random() * 1.5 + fast, 3 + Math.random() * 2, 0.45, 0.12 + fast * 0.08, ice ? 'frostCyan' : 'snowWhite');
       }
     }
-    // Ambient snowfall around the camera.
+    // Ambient snowfall around the camera (none inside the cave).
     this.fallT = (this.fallT || 0) - dt;
     while (this.fallT <= 0) {
+      if ((this.cave || 0) > 0.5) { this.fallT = 0.1; break; }
       this.fallT += 0.03;
       const cam = this.camera.position;
       this.particles.emit(cam.x + (Math.random() - 0.5) * 36, 14 + Math.random() * 4, cam.z - Math.random() * 40, (Math.random() - 0.5) * 0.6, -5 - Math.random() * 2, 0, 3, 0.1, 'snowWhite', 0);

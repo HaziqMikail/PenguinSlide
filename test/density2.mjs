@@ -1,6 +1,6 @@
 import { Scene } from 'three';
 import { Run } from '../src/core/Run.js';
-const solid = new Set(['tree', 'rock', 'snowman', 'hole', 'wall', 'gap']);
+const solid = new Set(['tree', 'rock', 'snowman', 'hole', 'wall', 'gap', 'boulder', 'spike']);
 const causes = {};
 for (const level of [0, 2, 5]) for (let seed = 1; seed <= 40; seed++) {
   const run = new Run(new Scene(), seed * 101, level * 500);

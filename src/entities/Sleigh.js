@@ -25,15 +25,11 @@ export class Sleigh {
     g.root = g;
     g.scale.setScalar(CONFIG.sleigh.scale);
     this.bob = 0;
-    this.nextThrow = 2;
-    this.facing = -1;
   }
-  // Follows above and ahead of the penguin; bobs gently.
-  update(dt, px, pz) {
-    const S = CONFIG.sleigh;
+  // Follows the Run's Santa (he decides where and when to drop gifts); only adds a little tilt.
+  update(dt, santa) {
     this.bob += dt;
-    this.root.position.set(px * 0.6 + Math.sin(this.bob * 0.7) * 3, S.height + Math.sin(this.bob * 2) * S.bobAmount, pz - S.ahead);
-    this.root.rotation.set(0, Math.PI / 2 * 1.0 - 0.0, Math.sin(this.bob * 2) * 0.08);
-    this.root.rotation.y = Math.PI / 2;
+    this.root.position.set(santa.x, santa.y, santa.z);
+    this.root.rotation.set(0, Math.PI / 2, Math.sin(this.bob * 2) * 0.08);
   }
 }

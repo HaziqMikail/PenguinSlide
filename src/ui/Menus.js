@@ -17,7 +17,7 @@ export class Menus {
     add('how', 'shade', `
       <div class="panel how"><b style="font-size:28px">How to Play</b><br>
       <kbd>A</kbd> <kbd>D</kbd> / arrows: steer<br><kbd>Space</kbd> / <kbd>W</kbd>: jump (rocks, crevasses, bumps)<br>
-      Collect presents (<b>5 in a row = x2</b>)<br>Trees, snowmen and ice walls hurt. Go around!<br>
+      Collect the presents Santa drops (+10 each, gold +25)<br>Trees, snowmen and ice walls hurt. Go around!<br>
       Jump over holes and rocks.<br>Ice patches are fast but slippery.<br>
       <kbd>Esc</kbd> pause &nbsp; <kbd>M</kbd> mute</div>
       <button class="btn" data-a="back">Back</button>`);

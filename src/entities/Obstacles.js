@@ -110,8 +110,31 @@ function hole() {
   return g;
 }
 
-export const BUILDERS = { tree, rock, snowman, bump, wall, gap, hole };
-export const OBSTACLE_TYPES = ['tree', 'rock', 'rock1', 'rock2', 'snowman', 'bump', 'wall', 'gap', 'hole'];
+// Boulder: big solid rock (not jumpable), a cluster of low-poly stones with a snow cap.
+function boulder() {
+  const g = new Group();
+  g.add(ico('rockBlueGrey', 0.95, [0, 0.8, 0], [1.1, 1.0, 1.05]));
+  g.add(ico('rockBlueGrey', 0.55, [0.7, 0.45, 0.35], [1.0, 0.9, 1.0]));
+  g.add(ico('frostShadow', 0.45, [-0.65, 0.4, -0.3], [1.0, 0.9, 1.0]));
+  g.add(ico('snowWhite', 0.5, [0, 1.5, 0], [1.1, 0.45, 1.0]));
+  g.add(blobShadow(1.5));
+  return g;
+}
+
+// Ice spike: a cluster of pointed Glacier Blue crystals (the only thin shape, allowed for ice).
+function spike() {
+  const g = new Group();
+  const big = cone('glacierBlue', 0.62, 2.4, [0, 1.2, 0]);
+  g.add(big);
+  g.add(cone('iceLight', 0.4, 1.5, [0.6, 0.75, 0.2]));
+  g.add(cone('iceBlue', 0.36, 1.3, [-0.5, 0.65, -0.3]));
+  g.add(cone('snowWhite', 0.3, 0.5, [0, 2.15, 0]));
+  g.add(blobShadow(1.0));
+  return g;
+}
+
+export const BUILDERS = { tree, rock, snowman, bump, wall, gap, hole, boulder, spike };
+export const OBSTACLE_TYPES = ['tree', 'rock', 'rock1', 'rock2', 'snowman', 'bump', 'wall', 'gap', 'hole', 'boulder', 'spike'];
 
 export function buildObstacle(key) {
   if (key.startsWith('rock')) return rock(Number(key.slice(4)) || 0);

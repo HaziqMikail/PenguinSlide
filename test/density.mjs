@@ -2,7 +2,7 @@
 import { Scene } from 'three';
 import { Run } from '../src/core/Run.js';
 import { CONFIG } from '../src/config.js';
-const solid = new Set(['tree', 'rock', 'snowman', 'hole', 'wall', 'gap']);
+const solid = new Set(['tree', 'rock', 'snowman', 'hole', 'wall', 'gap', 'boulder', 'spike']);
 for (const level of [0, 1, 2, 3, 5]) {
   let worst = 0, sum = 0, n = 0;
   for (let seed = 1; seed <= 30; seed++) {

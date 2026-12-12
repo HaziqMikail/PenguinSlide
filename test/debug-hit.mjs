@@ -3,7 +3,7 @@ import { Run } from '../src/core/Run.js';
 import { Bot } from '../src/test/Bot.js';
 import { CONFIG } from '../src/config.js';
 const run = new Run(new Scene(), Number(process.argv[2]), Math.max(0, Number(process.argv[3] ?? 2800) - 120));
-const bot = new Bot(run);
+const bot = new Bot(run, process.argv.includes("--greedy"));
 const hist = [];
 while (run.alive && run.time < 300) {
   const p = run.penguin;

@@ -6,7 +6,7 @@ import { pathXOf } from '../world/Generator.js';
 // Autoplay bot: follows the declared safe corridor and jumps at gaps. If it ever takes a hit,
 // the generator has a fairness bug. Runs renderer-free (used by test/run-bot.mjs and in-browser).
 export class Bot {
-  constructor(run) { this.run = run; }
+  constructor(run, greedy = false) { this.run = run; this.greedy = greedy; }
 
   corridorX(z) {
     for (const c of this.run.chunks.chunks) {
@@ -30,6 +30,27 @@ export class Bot {
       }
     }
     if (tx === null) tx = this.corridorX(p.z - B.lookahead - p.speed * 0.1);
+    // Greedy mode (worst case for fairness): take any ice booster ahead whose approach and lane are clear
+    // of solid obstacles, then rejoin the corridor. Tests what the generator puts after a booster.
+    if (this.greedy) {
+      const solids = [];
+      for (const c of this.run.chunks.chunks) for (const e of c.entries) if (e.kind === 'obstacle' && e.alive && e.type !== 'bump') solids.push(e);
+      let best = null;
+      for (const c of this.run.chunks.chunks) for (const e of c.entries) {
+        if (e.kind !== 'ice') continue;
+        const near = p.z - (e.zc + e.len / 2), far = p.z - (e.zc - e.len / 2);   // distances to the booster's near/far edge
+        if (far < 4 || near > 40) continue;                    // not worth chasing once nearly past it
+        const lo = Math.min(p.x, e.x) - 2.2, hi = Math.max(p.x, e.x) + 2.2;
+        const blocked = solids.some((o) => {
+          const ahead = p.z - o.z;
+          if (ahead < -1 || ahead > far + 8) return false;
+          const half = o.type === 'wall' ? (o.w ?? 4) / 2 : o.type === 'gap' ? 99 : (CONFIG.obstacles[o.type]?.r ?? 1) + 0.4;
+          return o.x + half > lo && o.x - half < hi;
+        });
+        if (!blocked && (!best || near < best.near)) best = { near, x: e.x };
+      }
+      if (best) tx = best.x;
+    }
     const dx = tx - p.x;
     // Brake lateral velocity when close (P-controller on position with velocity damping).
     const want = Math.max(-1, Math.min(1, dx * 1.2 - p.vx * 0.18));
@@ -52,9 +73,9 @@ export class Bot {
 }
 
 // Run one seed headless. Returns { seed, survived, time, distance, hits }.
-export function runSeed(seed, { seconds = CONFIG.bot.testSeconds, startDist = CONFIG.bot.testStartDist } = {}) {
+export function runSeed(seed, { seconds = CONFIG.bot.testSeconds, startDist = CONFIG.bot.testStartDist, greedy = false } = {}) {
   const run = new Run(new Scene(), seed, Math.max(0, startDist - 3 * CONFIG.chunk.length));
-  const bot = new Bot(run);
+  const bot = new Bot(run, greedy);
   const dt = CONFIG.subStep;
   let t = 0, firstHit = null;
   while (t < seconds && run.alive) {

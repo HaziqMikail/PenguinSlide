@@ -13,18 +13,13 @@ body, button { font-family: 'Fredoka', sans-serif; font-weight: 600; color: var(
 }
 .panel::before { content: ''; position: absolute; left: 14px; right: 14px; top: -3px; height: 5px; border-radius: 3px;
   background: repeating-linear-gradient(45deg, var(--red) 0 8px, var(--snow) 8px 16px); }
-.hearts { gap: 6px; } .heart { width: 28px; height: 28px; border-radius: 50%; background: var(--red); border: 3px solid var(--deep); position: relative; transition: transform .15s; }
-.heart::after { content: ''; position: absolute; top: -8px; left: 8px; width: 6px; height: 7px; background: var(--gold); border: 2px solid var(--deep); border-radius: 2px; }
-.heart.off { background: var(--ice-blue); transform: scale(.8); opacity: .6; }
+.hearts { gap: 4px; padding: 6px 12px; }
+.heart { width: 34px; height: 32px; transition: transform .15s, opacity .15s, filter .15s; }
+.heart svg { display: block; }
+.heart.off { transform: scale(.78); opacity: .55; filter: grayscale(1) brightness(1.5); }
 .center { justify-content: center; text-align: center; flex-direction: column; align-items: center; }
 #score { font-size: 38px; line-height: 1; } #dist { font-size: 15px; opacity: .8; }
-#combo { position: absolute; top: 105px; left: 50%; transform: translateX(-50%); font-size: 34px; color: var(--red); -webkit-text-stroke: 2px var(--deep); opacity: 0; transition: opacity .25s; }
 .right { justify-content: flex-end; flex-direction: column; align-items: flex-end; gap: 8px; }
-.crystals { display: flex; gap: 6px; }
-.crystal { width: 16px; height: 22px; background: var(--ice-blue); border: 2px solid var(--deep); clip-path: polygon(50% 0, 100% 35%, 80% 100%, 20% 100%, 0 35%); }
-.crystal.on { background: #7FE0FF; }
-.ball { width: 20px; height: 20px; border-radius: 50%; background: var(--snow); border: 3px solid var(--deep); }
-.ball.off { opacity: .25; }
 #hint { position: absolute; bottom: 12%; width: 100%; text-align: center; font-size: 30px; color: var(--snow); -webkit-text-stroke: 2px var(--deep); paint-order: stroke fill; transition: opacity .5s; }
 .screen { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; pointer-events: auto; text-align: center; }
 .screen.show { display: flex; }

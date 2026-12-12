@@ -26,3 +26,5 @@ export const matAlpha = (name, opacity) =>
   make(`${name}@${opacity}`, name, { transparent: true, opacity, depthWrite: false });
 // Fog-free variant for the distant mountains.
 export const matNoFog = (name) => make(`${name}#nofog`, name, { fog: false });
+// Self-lit variant for the glowing cave crystals (same palette colour, emissive on Lambert).
+export const matGlow = (name) => make(`${name}#glow`, name, { emissive: PALETTE[name], emissiveIntensity: 0.7 });

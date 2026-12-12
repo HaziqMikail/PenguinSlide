@@ -1,4 +1,4 @@
-import { CONFIG, levelForDistance, speedForDistance } from '../config.js';
+import { CONFIG, levelForDistance, speedForDistance, zoneAt } from '../config.js';
 import { PATTERNS } from './patterns.js';
 
 // Seeded RNG (mulberry32).
@@ -61,6 +61,16 @@ export function pathXOf(pts, z) {
   return pts[pts.length - 1][1];
 }
 
+// Cave version of a pattern: trees become ice spikes / boulders, snowmen become boulders (deterministic by position).
+function caveify(p) {
+  const swap = (o) => {
+    if (o.type === 'tree') return { ...o, type: (Math.round(o.x * 3) + Math.round(o.z)) % 3 === 0 ? 'boulder' : 'spike' };
+    if (o.type === 'snowman') return { ...o, type: 'boulder' };
+    return o;
+  };
+  return { ...p, cave: true, objects: p.objects.map(swap) };
+}
+
 export class Generator {
   constructor(seed) {
     this.seed = seed;
@@ -76,6 +86,7 @@ export class Generator {
     this.rowX = 0;              // corridor x at that row
     this.sinceBump = 1e3;       // distance since the last bump (bumps launch the penguin)
     this.sinceIce = 1e3;        // distance from the end of the last ice patch to the chunk start
+    this.iceTail = [];          // every ice patch of recent chunks as { x, gap } (gap = distance from patch end to the current chunk start)
     this.lastPattern = null;
     this.lastWasHard = false;
   }
@@ -106,6 +117,14 @@ export class Generator {
 
     // Rule 1: a clear corridor of at least 3.2 units at every row.
     for (const r of rows) if (!r.gap && !this.corridorOpen(p, r.z, r.x)) return false;
+
+    // A booster at the end of the previous chunk leaves the player in its lane: the first row here must be reachable from every such lane.
+    if (rows.length) {
+      for (const t of this.iceTail) {
+        const dzI = t.gap + rows[0].z, v = vmax * CONFIG.ice.boost;
+        if (dzI < 90 && Math.abs(rows[0].x - t.x) > steerMax * F.iceLateralFactor * (dzI / v) * F.lateralFactor) return false;
+      }
+    }
 
     let prevZ = -this.sinceRow, prevX = this.rowX;
     for (const r of rows) {
@@ -170,29 +189,111 @@ export class Generator {
     const startDist = idx * CONFIG.chunk.length;
     const level = levelForDistance(startDist);
     const rng = this.rng;
+    const cave = zoneAt(startDist) === 'cave';
     let chosen = null;
 
     // Fresh start: first 60 units are open slope with presents, then a simple tree gate.
     if (idx === 0 || idx < this.openUntil) chosen = this.find('open_slope');
-    else if (idx === 1) chosen = this.find('tree_gate_c');
+    else if (idx === 1) chosen = cave ? caveify(this.find('tree_gate_c')) : this.find('tree_gate_c');
     else {
       const calm = idx % CONFIG.chunk.calmEvery === 0;
       const pool = PATTERNS.filter((p) => p.minLevel <= level && (calm ? p.calm : true) && !(p.id === this.lastPattern && !p.calm));
-      const weighted = pool.map((p) => ({ p, w: p.weight * (1 + (p.minLevel > 0 ? level * 0.15 * p.minLevel : 0)) }));
+      const weighted = pool.map((p) => {
+        let w = p.weight * (1 + (p.minLevel > 0 ? level * 0.15 * p.minLevel : 0));
+        if (p.hasIce) w *= CONFIG.boost.patternBase + CONFIG.boost.patternPerLevel * level;   // ice patterns are rare at the start
+        if (cave && p.hasIce) w *= 1 + CONFIG.cave.extraIce * 3;       // the icy floor: more ice patches
+        if (cave && p.cave === false) w = 0;                           // outside-only patterns
+        if (!cave && p.caveOnly) w = 0;
+        return { p, w };
+      }).filter((x) => x.w > 0);
       for (let tries = 0; tries < 12 && !chosen; tries++) {
         const { p } = this.pick(weighted);
-        const base = p.noMirror ? [p] : (rng() < 0.5 ? [p, mirrorPattern(p)] : [mirrorPattern(p), p]);
+        const src = cave ? caveify(p) : p;
+        const base = src.noMirror ? [src] : (rng() < 0.5 ? [src, mirrorPattern(src)] : [mirrorPattern(src), src]);
         const off = SHIFTS[(rng() * SHIFTS.length) | 0];
         const cands = [];
         for (const b of base) { for (const o of [off, ...SHIFTS]) { const c = shiftPattern(b, o); if (c) cands.push(c); } }
         for (const c of cands) if (this.isFair(c, startDist)) { chosen = c; break; }
       }
-      if (!chosen) chosen = this.find('open_slope'); // last resort
+      if (!chosen) chosen = this.find('open_slope'); // last resort (an open slope has no obstacles to swap)
     }
     return this.finish(chosen, idx, startDist, level);
   }
 
   find(id) { return PATTERNS.find((p) => p.id === id); }
+
+  fillGaps(p, finalObjects) {
+    const maxGap = CONFIG.boost.fillMaxGap, rng = this.rng, L = p.length;
+    const xs = [this.prevExit, ...p.path.map((q) => q[1])];
+    const bandLo = Math.min(...xs) - 3, bandHi = Math.max(...xs) + 3;
+    const zs = finalObjects.filter((o) => o.type !== 'ice').map((o) => o.z).sort((a, b) => a - b);
+    let prev = -this.sinceRow;
+    const add = (z) => {
+      for (let t = 0; t < 30; t++) {
+        const x = rng.range(-HALF_X, HALF_X);
+        if (x > bandLo && x < bandHi) continue;
+        if (finalObjects.some((o) => o.type !== 'ice' && Math.hypot(o.x - x, o.z - z) < 3)) continue;
+        finalObjects.push({ type: 'bump', x, z, fill: true });
+        return true;
+      }
+      return false;
+    };
+    for (const z of [...zs, L + maxGap]) {
+      while (z - prev > maxGap) {
+        const at = prev + maxGap * 0.5 + (z - prev - maxGap) * 0.5;
+        if (at > 1 && at < L - 1) add(at);
+        prev = at;
+      }
+      prev = Math.max(prev, z);
+    }
+  }
+
+  // Extra ice boosters anywhere across the slope (sides included). More as the level rises.
+  // Off the corridor they are optional risk (the declared safe path never crosses them);
+  // on the corridor they are only allowed in chunks with no obstacle rows.
+  boosters(p, objects, idx, level) {
+    const B = CONFIG.boost, F = CONFIG.fair, W = CONFIG.ice.width, rng = this.rng;
+    if (idx < B.startChunk || p.hasIce || objects.some((o) => o.type === 'gap')) return [];
+    let n = 0;
+    if (rng() < Math.min(B.maxChance, B.baseChance + B.perLevel * level + (p.cave ? B.caveBonus : 0))) n++;
+    if (level >= B.secondFromLevel && rng() < Math.min(B.secondMax, B.secondPerLevel * (level - B.secondFromLevel + 1))) n++;
+    if (!n) return [];
+    // Booster lanes must stay clear of obstacles for the boosted reaction distance, so too many at once would leave
+    // no room for obstacles at all. Cap the lanes that are still active (this chunk + the tail of earlier ones).
+    const active = () => this.iceTail.filter((t) => t.gap < 60).length + out.length;
+    const hasRows = this.rowsOf({ ...p, objects }).length > 0;
+    const xs = [this.prevExit, ...p.path.map((q) => q[1])];
+    const bandLo = Math.min(...xs), bandHi = Math.max(...xs);
+    const need = F.corridorMin / 2 + W / 2 + B.margin;
+    const solid = objects.filter((o) => o.type !== 'ice');
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      if (active() >= B.maxActiveLanes) break;
+      for (let t = 0; t < 24; t++) {
+        const len = rng.range(B.minLen, B.maxLen + level * B.lenPerLevel);
+        const x = rng.range(-B.xRange, B.xRange), zMax = p.length - len - 1;
+        if (zMax < 2) continue;
+        const z = rng.range(2, zMax);
+        const offBand = x < bandLo - need || x > bandHi + need;
+        if (!offBand && hasRows) continue;
+        const overlap = (o) => Math.abs(o.x - x) < W + 0.5 && z < o.z + o.len + 1 && o.z < z + len + 1;
+        if (objects.some((o) => o.type === 'ice' && overlap(o)) || out.some(overlap)) continue;
+        if (solid.some((o) => z - 3 < o.z && o.z < z + len + 3 && Math.abs(o.x - x) < W / 2 + (o.type === 'wall' ? (o.w ?? 4) / 2 : (CONFIG.obstacles[o.type]?.r ?? 1)) + 1)) continue;
+        // Fairness: after the booster the player carries boosted speed with slippery steering. The next row must be
+        // far enough for the reaction rule, and its corridor reachable from the booster lane.
+        const startDist = idx * CONFIG.chunk.length, vmax = speedForDistance(startDist + p.length);
+        const next = this.rowsOf({ ...p, objects }).find((r) => r.z > z + len - 0.5);
+        if (next) {
+          const dz = next.z - (z + len), v = vmax * CONFIG.ice.boost;
+          if (dz < Math.max(F.minReaction, v * F.reactionTime)) continue;
+          if (Math.abs(next.x - x) > CONFIG.steer.maxLateralSpeed * F.iceLateralFactor * (dz / v) * F.lateralFactor) continue;
+        }
+        out.push({ type: 'ice', x, z, len, booster: true, offBand });
+        break;
+      }
+    }
+    return out;
+  }
 
   // Scatter single trees / rocks / holes / snowmen so there is never a long empty stretch.
   // Positions are stratified along z (one per slice), kept clear of the whole corridor band,
@@ -208,10 +309,15 @@ export class Generator {
     const xs = [this.prevExit, ...p.path.map((q) => q[1])];
     const bandLo = Math.min(...xs), bandHi = Math.max(...xs);
     const types = [];
-    if (level >= 0) types.push(['tree', 3]);
-    if (level >= S.rockMinLevel) types.push(['rock', 2]);
-    if (level >= S.holeMinLevel) types.push(['hole', 2]);
-    if (level >= S.snowmanMinLevel) types.push(['snowman', 1.5]);
+    if (p.cave) {                                   // ice cave: rock and ice
+      types.push(['spike', 3], ['rock', 2.5], ['boulder', S.caveBoulderWeight]);
+      if (level >= S.holeMinLevel) types.push(['hole', 1.5]);
+    } else {
+      types.push(['tree', 3]);
+      if (level >= S.rockMinLevel) types.push(['rock', 2]);
+      if (level >= S.holeMinLevel) types.push(['hole', 2]);
+      if (level >= S.snowmanMinLevel) types.push(['snowman', 1.5]);
+    }
     const total = types.reduce((a, t) => a + t[1], 0);
     const out = [];
 
@@ -223,7 +329,14 @@ export class Generator {
         if (Math.abs(o.z - z) < zone) return false;
         if (Math.hypot(o.x - x, o.z - z) < 3.2) return false;
       }
-      for (const o of ices) if (Math.abs(o.x - x) < 4 && z > o.z - 3 && z < o.z + o.len + 3) return false;
+      // Keep the lane after a booster clear for the boosted reaction distance (also across the chunk boundary).
+      const rad = CONFIG.obstacles[type].r, lane = CONFIG.ice.width / 2 + rad + CONFIG.boost.laneMargin;
+      const reach = Math.max(F.minReaction, speedForDistance(idx * CONFIG.chunk.length + CONFIG.chunk.length) * CONFIG.ice.boost * F.reactionTime * CONFIG.boost.reachFactor);
+      // The player leaves a booster on slippery ice and has to cross sideways to rejoin the corridor, so the whole span
+      // between the booster lane and the corridor band is kept clear for the boosted reaction distance.
+      const crosses = (bx) => x > Math.min(bx, bandLo) - lane && x < Math.max(bx, bandHi) + lane;
+      for (const o of ices) if (crosses(o.x) && z > o.z - 3 && z < o.z + o.len + reach) return false;
+      for (const t of this.iceTail) if (crosses(t.x) && z < reach - t.gap) return false;
       for (const o of out) if (Math.hypot(o.x - x, o.z - z) < S.minSpacing) return false;
       return true;
     };
@@ -255,6 +368,7 @@ export class Generator {
     }
     const pickups = [];
     let gapLen = 0;
+    if (zoneAt(startDist) === 'cave' && !p.cave) p = { ...p, cave: true };
     const objects = p.objects.map((o) => {
       if (o.type !== 'gap') return { ...o };
       gapLen = this.gapLength(startDist);
@@ -263,33 +377,32 @@ export class Generator {
 
     // Random single obstacles scattered over the slope (not only in rows).
     const dist = startDist;
-    const finalObjects = objects.concat(this.scatter(p, objects, idx, level));
+    const withBoost = objects.concat(this.boosters(p, objects, idx, level));
+    const finalObjects = withBoost.concat(this.scatter(p, withBoost, idx, level));
 
-    // Present line along the safe corridor.
-    const count = Math.round(rng.range(3, 7.49));
-    const z0_ = rng.range(3, 8);
-    const spacing = Math.min(4, (p.length - z0_ - 6) / Math.max(1, count - 1));
-    const curve = rng.range(-1, 1);
+    // Fill long empty stretches with harmless bumps. Booster lanes must stay free of solid obstacles, which can
+    // leave the slope bare; a bump is a mini obstacle that needs no reaction, so it may sit anywhere off the corridor.
+    this.fillGaps(p, finalObjects);
+
+    // One line of 4-5 gifts along the safe corridor, never side by side. Over a crevasse the line lifts into an arc.
+    const G = CONFIG.gifts;
+    const count = rng() < 0.5 ? G.min : G.max;
+    const span = (count - 1) * G.spacing;
+    const z0_ = rng.range(3, Math.max(3.5, p.length - 4 - span));
+    const curve = rng.range(-G.curve, G.curve);
+    const gaps = finalObjects.filter((o) => o.type === 'gap');
     for (let i = 0; i < count; i++) {
-      const z = z0_ + i * spacing;
-      const x = clampX(this.pathX(p, z) + Math.sin((i / count) * Math.PI) * curve);
-      // Keep presents clear of anything solid (obstacles incl. scattered ones); gaps get an arc instead.
+      const z = z0_ + i * G.spacing;
+      const x = clampX(this.pathX(p, z) + Math.sin((i / (count - 1)) * Math.PI) * curve);
+      // Keep gifts clear of anything solid (incl. scattered obstacles).
       if (finalObjects.some((o) => o.type !== 'ice' && o.type !== 'gap' && Math.hypot(o.x - x, o.z - z) < 2.2)) continue;
+      const over = gaps.some((o) => Math.abs(o.z - z) < o.len / 2 + 1.5);
       const gold = rng() < CONFIG.gold.chance && (p.hasIce || finalObjects.length > 4);
-      pickups.push({ type: gold ? 'gold' : 'present', x, z, y: 0 });
-    }
-    // Crevasse: a present arc over the gap shows the jump timing.
-    for (const o of finalObjects) {
-      if (o.type === 'gap') {
-        for (let i = -1; i <= 1; i++) pickups.push({ type: 'present', x: o.x, z: o.z + i * (o.len / 2 + 0.5), y: i === 0 ? 1.4 : 0.8, air: true });
-      }
-    }
-    // Ice patch bonus: risky golden presents along the patch.
-    for (const o of finalObjects) {
-      if (o.type === 'ice') for (let i = 0; i < 3; i++) pickups.push({ type: 'gold', x: o.x, z: o.z + 2 + i * 2.5 });
+      pickups.push({ type: gold ? 'gold' : 'present', x, z, y: over ? G.airHeight : 0, air: over });
     }
     // Track corridor state for the next chunk (rows AND scattered obstacles count).
-    const ice = p.objects.find((o) => o.type === 'ice');
+    // Every booster counts for the next chunk's boosted-speed reaction rule, even side ones a player may choose to take.
+    const ices = finalObjects.filter((o) => o.type === 'ice');
     const lastZ = finalObjects.reduce((m, o) => (o.type === 'ice' || o.type === 'bump' ? m : Math.max(m, o.z)), -1);
     if (lastZ >= 0) {
       this.sinceRow = p.length - lastZ;
@@ -300,14 +413,16 @@ export class Generator {
     }
     const bumps = p.objects.filter((o) => o.type === 'bump');
     this.sinceBump = bumps.length ? p.length - Math.max(...bumps.map((b) => b.z)) : this.sinceBump + p.length;
-    this.sinceIce = ice ? p.length - (ice.z + ice.len) : this.sinceIce + p.length;
+    this.iceTail = this.iceTail.map((t) => ({ x: t.x, gap: t.gap + p.length })).filter((t) => t.gap < 90)
+      .concat(ices.map((o) => ({ x: o.x, gap: p.length - (o.z + o.len) })));
+    this.sinceIce = ices.length ? p.length - Math.max(...ices.map((o) => o.z + o.len)) : this.sinceIce + p.length;
     this.prevExit = (p.exitX[0] + p.exitX[1]) / 2;
     this.lastPattern = p.id;
 
     return {
       index: idx, z: -idx * CONFIG.chunk.length, length: p.length,
-      id: p.id, level, path: p.path, entryX: p.entryX, exitX: p.exitX,
-      objects: finalObjects, pickups, hasIce: !!p.hasIce, gapLen,
+      id: p.id, level, zone: p.cave ? 'cave' : (zoneAt(startDist) === 'cave' ? 'cave' : 'outside'), path: p.path, entryX: p.entryX, exitX: p.exitX,
+      objects: finalObjects, pickups, hasIce: finalObjects.some((o) => o.type === 'ice'), gapLen,
     };
   }
 }

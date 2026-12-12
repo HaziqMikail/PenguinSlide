@@ -1,7 +1,7 @@
 import {
   Scene, Fog, Color, HemisphereLight, DirectionalLight, Mesh, PlaneGeometry, Group,
 } from 'three';
-import { CONFIG } from '../config.js';
+import { CONFIG, zoneAt } from '../config.js';
 import { PALETTE, mat, matNoFog } from '../kit/Materials.js';
 import { sphere, cone, cylinder, box, ico } from '../kit/Primitives.js';
 
@@ -15,9 +15,14 @@ export class Scenery {
     this.scene.background = new Color(PALETTE.iceLight);
     this.fogObj = new Fog(PALETTE.iceLight, F.near, F.far);
     this.scene.fog = this.fogObj;
+    this.dayBg = new Color(PALETTE.iceLight); this.caveBg = new Color(PALETTE.crevasseDeep);
+    this.hemiSky = new Color(PALETTE.snowWhite); this.hemiCave = new Color(PALETTE.glacierBlue);
+    this.hemiGround = new Color(PALETTE.iceBlue); this.hemiGroundCave = new Color(PALETTE.frostShadow);
+    this.caveAmt = 0;
 
-    this.scene.add(new HemisphereLight(PALETTE.snowWhite, PALETTE.iceBlue, L.hemiIntensity));
-    const sun = new DirectionalLight(PALETTE.snowWhite, L.dirIntensity);
+    this.hemi = new HemisphereLight(PALETTE.snowWhite, PALETTE.iceBlue, L.hemiIntensity);
+    this.scene.add(this.hemi);
+    const sun = this.sun = new DirectionalLight(PALETTE.snowWhite, L.dirIntensity);
     sun.position.set(L.dirPosition.x, L.dirPosition.y, L.dirPosition.z);
     this.scene.add(sun);
 
@@ -86,7 +91,8 @@ export class Scenery {
     return g;
   }
 
-  update(playerZ, frostT = 0) {
+  // cave = 0 (outside) .. 1 (inside the ice cave); originOffset converts world z to run distance.
+  update(playerZ, frostT = 0, cave = 0, originOffset = 0) {
     this.ground.position.z = playerZ - CONFIG.slope.groundLength * 0.25;
     const wrap = (obj, span, behind) => {
       const rel = obj.userData.baseZ - (playerZ + behind);
@@ -97,6 +103,20 @@ export class Scenery {
     // Mountains stay at a fixed distance ahead of the player.
     this.mountains.position.z = playerZ;
     // Sky gets paler with frost level.
-    this.fogObj.far = CONFIG.fog.far - frostT * 12;
+    const F = CONFIG.fog, L = CONFIG.light, C = CONFIG.cave;
+    this.caveAmt = cave;
+    this.scene.background.lerpColors(this.dayBg, this.caveBg, cave);
+    this.fogObj.color.copy(this.scene.background);
+    this.fogObj.near = F.near + (C.fog.near - F.near) * cave;
+    this.fogObj.far = (F.far - frostT * 12) + (C.fog.far - (F.far - frostT * 12)) * cave;
+    this.hemi.color.lerpColors(this.hemiSky, this.hemiCave, cave);
+    this.hemi.groundColor.lerpColors(this.hemiGround, this.hemiGroundCave, cave);
+    this.hemi.intensity = L.hemiIntensity + (1.7 - L.hemiIntensity) * cave;
+    this.sun.intensity = L.dirIntensity + (0.8 - L.dirIntensity) * cave;
+    // Outside scenery is hidden wherever the track is inside a cave.
+    const hide = (obj) => { obj.visible = zoneAt(-obj.position.z - originOffset) !== 'cave'; };
+    for (const b of this.banks) hide(b);
+    for (const s of this.side) hide(s);
+    this.mountains.visible = cave < 0.5;
   }
 }

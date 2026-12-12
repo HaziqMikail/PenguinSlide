@@ -1,10 +1,9 @@
-import { CONFIG, levelForDistance, speedForDistance } from '../config.js';
+import { CONFIG, levelForDistance, speedForDistance, caveAmount } from '../config.js';
 import { Penguin } from '../entities/Penguin.js';
 import { ChunkManager } from '../world/Chunk.js';
-import { makeRng, pathXOf } from '../world/Generator.js';
 import { Score } from './Score.js';
 
-// The rules of one run (movement, collisions, items, hearts, frost levels, Santa's trail).
+// The rules of one run (movement, collisions, items, hearts, frost levels, Santa dropping the gifts).
 // Renderer-free so the autoplay bot can run it headless. Emits events for the Game to show/hear.
 export class Run {
   constructor(scene, seed, startDist = 0) {
@@ -30,13 +29,13 @@ export class Run {
     this.penguin.speed = this.penguin.targetSpeed;
     this.score.reset();
     this.score.addDistance(idx * len);
-    this.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
     this.hearts = CONFIG.hit.hearts;
     this.alive = true;
     this.hits = 0;
     this.time = 0;
     this.level = levelForDistance(idx * len);
-    this.trailTimer = CONFIG.sleigh.throwEvery * 0.6;
+    this.santa = { x: this.penguin.x * 0.6, y: CONFIG.sleigh.height, z: this.penguin.z - CONFIG.sleigh.ahead, t: 0 };
+    this.chunks.setSanta(this.santa.x, this.santa.y, this.santa.z);
     this.wasIce = false;
     this.startDist = idx * len;
     this.chunks.update(this.penguin.z, 0);
@@ -66,12 +65,11 @@ export class Run {
     if (p.justJumped) this.emit('jump', {});
     if (p.justLanded) this.emit('land', { x: p.x, z: p.z });
 
+    this.updateSanta(dt);
     this.chunks.update(p.z, dt);
+    for (const d of this.chunks.drops) this.emit('drop', d);
+    this.chunks.drops.length = 0;
     this.collide();
-
-    // Santa's trail: presents on the already-approved corridor of an upcoming chunk.
-    this.trailTimer -= dt;
-    if (this.trailTimer <= 0) { this.trailTimer = CONFIG.sleigh.throwEvery; this.santaTrail(); }
 
     this.score.addDistance(this.distance);
     const shift = this.chunks.rebase(p.z);
@@ -86,7 +84,6 @@ export class Run {
     if (!p.hit()) return;
     this.hits++;
     this.hearts--;
-    this.score.hit();
     this.emit('hit', { kind, hearts: this.hearts });
     if (this.hearts <= 0) { this.alive = false; this.emit('dead', {}); }
   }
@@ -96,7 +93,7 @@ export class Run {
     this.chunks.forNear(p.z, 4, (e) => {
       const dx = p.x - e.x, dz = p.z - e.z;
       if (e.kind === 'obstacle') {
-        if (e.type === 'tree' || e.type === 'snowman' || e.type === 'rock') {
+        if (e.type === 'tree' || e.type === 'snowman' || e.type === 'rock' || e.type === 'boulder' || e.type === 'spike') {
           const o = O[e.type];
           if (dx * dx + dz * dz < (o.r + hr) ** 2 && p.height < o.h) this.takeHit(e.type);
         } else if (e.type === 'bump') {
@@ -119,18 +116,22 @@ export class Run {
     e.mesh.visible = false;
     const at = { x: e.x, y: e.y, z: e.z };
     if (e.type === 'present' || e.type === 'gold') {
-      const had = this.score.combo;
-      const mul = this.score.present(e.type === 'gold' ? CONFIG.pickups.goldScore : CONFIG.pickups.presentScore);
-      this.emit(e.type === 'gold' ? 'gold' : 'present', { ...at, streak: this.score.streak, combo: this.score.combo, comboStart: this.score.combo && !had, mul });
+      this.score.present(e.type === 'gold' ? CONFIG.pickups.goldScore : CONFIG.pickups.presentScore);
+      this.emit(e.type === 'gold' ? 'gold' : 'present', at);
     }
   }
 
-  santaTrail() {
-    const C = CONFIG.sleigh, p = this.penguin;
-    const targetZ = p.z - C.throwDistance;
-    const chunk = this.chunks.chunks.find((c) => targetZ <= c.z && targetZ > c.z - c.spec.length);
-    if (!chunk) return;
-    const spots = this.chunks.addTrail(chunk, C.trailCount, C.trailSpacing, this.rng.range(2, 8));
-    if (spots.length) this.emit('trail', { spots });
+  // Santa flies ahead of the penguin, swaying, and lines up with the next gift to drop.
+  updateSanta(dt) {
+    const S = CONFIG.sleigh, p = this.penguin, s = this.santa;
+    s.t += dt;
+    s.z = p.z - S.ahead;
+    s.y = S.height - 1.6 * caveAmount(this.distance + 6) + Math.sin(s.t * 2) * S.bobAmount;
+    const sway = p.x * 0.6 + Math.sin(s.t * S.swaySpeed) * S.swayAmount;
+    const next = this.chunks.nextDrop();
+    let target = sway;
+    if (next) target = sway + (next.x - sway) * Math.min(1, Math.max(0, 1 - (s.z - next.z) / S.blendDistance));
+    s.x += (target - s.x) * (1 - Math.exp(-S.followRate * dt));
+    this.chunks.setSanta(s.x, s.y, s.z);
   }
 }

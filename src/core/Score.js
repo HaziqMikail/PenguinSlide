@@ -16,16 +16,11 @@ export function saveBest(v) {
 
 export class Score {
   constructor() { this.reset(); }
-  reset() { this.meters = 0; this.presents = 0; this.points = 0; this.streak = 0; this.combo = false; }
+  reset() { this.meters = 0; this.presents = 0; this.points = 0; }
   addDistance(m) { this.meters = Math.max(this.meters, m); }
   present(value) {
-    this.streak++;
     this.presents++;
-    if (this.streak >= CONFIG.pickups.comboAt) this.combo = true;
-    const mul = this.combo ? CONFIG.pickups.comboMul : 1;
-    this.points += value * mul;
-    return mul;
+    this.points += value;
   }
-  hit() { this.streak = 0; this.combo = false; }
   get total() { return Math.floor(this.meters * CONFIG.score.perMeter) + this.points; }
 }

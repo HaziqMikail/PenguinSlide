@@ -33,7 +33,15 @@ export class AudioSys {
       if (this.ctx.state === 'suspended') this.ctx.resume();
       this.out = this.ctx.createGain();
       this.out.connect(Howler.masterGain || this.ctx.destination);
-      this.music = this.ctx.createGain(); this.music.gain.value = MUSIC_VOL; this.music.connect(this.out);
+      this.music = this.ctx.createGain(); this.music.gain.value = MUSIC_VOL;
+      // Cave: muffled (low-pass) music with a short echo that fades in with the cave amount.
+      this.musicLP = this.ctx.createBiquadFilter(); this.musicLP.type = 'lowpass'; this.musicLP.frequency.value = 20000;
+      this.delay = this.ctx.createDelay(1); this.delay.delayTime.value = 0.3;
+      this.feedback = this.ctx.createGain(); this.feedback.gain.value = 0.38;
+      this.wet = this.ctx.createGain(); this.wet.gain.value = 0;
+      this.music.connect(this.musicLP); this.musicLP.connect(this.out);
+      this.musicLP.connect(this.delay); this.delay.connect(this.feedback); this.feedback.connect(this.delay);
+      this.delay.connect(this.wet); this.wet.connect(this.out);
       this.sfx = this.ctx.createGain(); this.sfx.gain.value = SFX_VOL; this.sfx.connect(this.out);
       this.noiseBuf = this.makeNoise();
       this.startLoops();
@@ -67,7 +75,7 @@ export class AudioSys {
   applyMute() { if (this.out) this.out.gain.value = this.muted ? 0 : 1; }
 
   // Per-frame: loop mixing and the music sequencer (scheduled slightly ahead of time).
-  update(speed, frostLevel, running, state) {
+  update(speed, frostLevel, running, state, cave = 0) {
     if (!this.ready) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
     const t = this.ctx.currentTime, k = Math.min(1, speed / 38);
@@ -75,6 +83,8 @@ export class AudioSys {
     this.loops.slide.f.frequency.setTargetAtTime(600 + k * 1600, t, 0.1);
     this.loops.wind.g.gain.setTargetAtTime(running ? 0.04 + (frostLevel / 5) * 0.25 + k * 0.06 : 0.02, t, 0.3);
     this.level = frostLevel;
+    this.musicLP.frequency.setTargetAtTime(20000 - cave * 17500, t, 0.3);
+    this.wet.gain.setTargetAtTime(cave * 0.5, t, 0.3);
     // Music is quieter on menus and ducked while paused.
     const target = state === 'paused' ? 0.35 : state === 'playing' ? 1 : 0.8;
     this.music.gain.setTargetAtTime(MUSIC_VOL * target, t, 0.15);
@@ -131,13 +141,14 @@ export class AudioSys {
     switch (name) {
       case 'jump': this.tone(300, t, 0.15, 'sine', 0.4, null, 620); break;
       case 'land': this.tone(120, t, 0.12, 'sine', 0.5, null, 50); this.noise(t, 0.1, 0.25, 'lowpass', 900); break;
-      case 'present': this.tone(NOTE(84 + Math.min(arg, 12)), t, 0.3, 'triangle', 0.5); this.tone(NOTE(91 + Math.min(arg, 12)), t + 0.07, 0.3, 'triangle', 0.4); break;
+      case 'present': this.tone(NOTE(84), t, 0.3, 'triangle', 0.5); this.tone(NOTE(91), t + 0.07, 0.3, 'triangle', 0.4); break;
       case 'gold': this.tone(NOTE(88), t, 0.3, 'triangle', 0.5); this.tone(NOTE(95), t + 0.07, 0.3, 'triangle', 0.4); this.tone(NOTE(100), t + 0.14, 0.4, 'triangle', 0.4); break;
       case 'crash': this.tone(90, t, 0.35, 'sawtooth', 0.4, null, 35); this.noise(t, 0.3, 0.5, 'lowpass', 700); break;
       case 'crack': this.noise(t, 0.2, 0.5, 'highpass', 2500); this.tone(900, t, 0.1, 'square', 0.15, null, 200); break;
       case 'ice': this.noise(t, 0.5, 0.35, 'bandpass', 2500); this.tone(500, t, 0.4, 'sine', 0.15, null, 1400); break;
       case 'heart': this.tone(NOTE(60), t, 0.2, 'square', 0.25, null, NOTE(52)); break;
       case 'over': [67, 64, 60, 55].forEach((n, i) => this.tone(NOTE(n), t + i * 0.2, 0.4, 'triangle', 0.4)); break;
+      case 'drop': this.tone(NOTE(96), t, 0.1, 'sine', 0.22); this.tone(NOTE(103), t + 0.05, 0.12, 'sine', 0.16); break;
       case 'bells': for (let i = 0; i < 5; i++) this.tone(NOTE(96 + (i % 3) * 4), t + i * 0.08, 0.5, 'sine', 0.18); break;
       case 'click': this.tone(NOTE(88), t, 0.06, 'triangle', 0.3); break;
     }
