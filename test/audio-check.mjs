@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
+page.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
+await page.goto('http://localhost:5173/?seed=3');
+await page.waitForTimeout(800);
+console.log('before click:', await page.evaluate(() => ({ ready: window.__game.audio.ready })));
+await page.keyboard.press('Enter');
+await page.waitForTimeout(2500);
+const a = await page.evaluate(() => { const x = window.__game.audio; return { ready: x.ready, ctx: x.ctx?.state, step: x.step, t: x.ctx?.currentTime }; });
+await page.waitForTimeout(1500);
+const b = await page.evaluate(() => { const x = window.__game.audio; return { step: x.step, t: x.ctx?.currentTime, muted: x.muted }; });
+console.log('after start:', a, '->', b);
+await page.keyboard.press('KeyM');
+await page.waitForTimeout(300);
+console.log('after M:', await page.evaluate(() => ({ muted: window.__game.audio.muted, outGain: window.__game.audio.out.gain.value })));
+await browser.close();
