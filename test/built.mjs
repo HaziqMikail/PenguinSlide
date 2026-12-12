@@ -1,0 +1,25 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--lang=fr-FR'], });
+const ctx = await browser.newContext({ viewport: { width: 800, height: 450 }, locale: 'fr-FR' });
+const page = await ctx.newPage();
+const bad = [];
+page.on('pageerror', (e) => bad.push('PAGE ERROR ' + e.message));
+page.on('requestfailed', (r) => bad.push('FAILED ' + r.url()));
+page.on('response', (r) => { if (r.status() >= 400) bad.push(r.status() + ' ' + r.url()); });
+page.on('dialog', (d) => { bad.push('DIALOG ' + d.message()); d.dismiss(); });
+const external = new Set();
+page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost' && u.protocol.startsWith('http')) external.add(u.hostname); });
+await page.goto('http://localhost:4173/');
+await page.waitForTimeout(1500);
+console.log('language:', await page.evaluate(() => navigator.language), '| title screen text:', (await page.textContent('#title .title')).replace(/\s+/g, ' '));
+await page.keyboard.press('Enter');
+await page.waitForTimeout(500);
+await page.keyboard.down('KeyD'); await page.waitForTimeout(400); await page.keyboard.up('KeyD');
+await page.keyboard.press('Space');
+await page.waitForTimeout(3000);
+console.log(await page.evaluate(() => { const g = window.__game; return JSON.stringify({ state: g.state, dist: g.run.distance | 0, hearts: g.run.hearts }); }));
+// pause when the tab is hidden
+await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+console.log('after tab hidden, state:', await page.evaluate(() => window.__game.state));
+console.log('external hosts contacted:', [...external], '| problems:', bad.length ? bad : 'none');
+await browser.close();

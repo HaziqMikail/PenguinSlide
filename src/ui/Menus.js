@@ -9,7 +9,7 @@ export class Menus {
       root.appendChild(d); this.screens[id] = d; return d;
     };
     add('title', '', `
-      <div class="title">PENGUIN<br>PLUNGE</div><div class="sub">Race down Frostpeak</div>
+      <div class="title">Penguin<br>Plunge</div><div class="sub">Race down Frostpeak</div>
       <button class="btn big" data-a="start">Start</button>
       <button class="btn" data-a="how">How to Play</button>
       <button class="btn" data-a="credits">Credits</button>

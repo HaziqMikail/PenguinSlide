@@ -60,6 +60,7 @@ export class Game {
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('blur', () => { if (this.state === 'playing') this.pause(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'playing') this.pause(); });
 
     this.last = performance.now();
     this.loop = this.loop.bind(this);
