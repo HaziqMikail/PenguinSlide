@@ -83,10 +83,6 @@ plan.txt   the design plan this game was built from
 
 All gameplay tuning (speeds, jump, hearts, frost levels, obstacle spacing, booster and cave settings) lives in `src/config.js`.
 
-## How it was made
-
-I wrote a design plan first (`plan.txt`): the art rules and palette, the pattern library and the fairness rules. Then I had Claude Code build the game one step at a time while I tested each step and steered the design. Changes after the first playable version, such as a wider slope, holes, ice caves, Santa dropping the presents and dropping the combo idea, came from playing and giving feedback.
-
 ## Credits
 
 - Game design and direction: Haziq Mikail
